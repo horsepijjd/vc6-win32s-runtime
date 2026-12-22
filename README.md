@@ -59,11 +59,21 @@ source, which is how the heap problem (fix 1) was found. VC6 was kept.
 6. **Single-threaded CRT and entry point.** Win32s has no threads, so link LIBC (`/ML`). `/ENTRY:W32sEntry` installs
    a crash filter (logged by the trace) and then calls `WinMainCRTStartup`. DLLs have no such startup function:
    compile `w32srt.cpp` with `/DW32S_DLL` to leave `W32sEntry` out.
-7. **Zero-filled `.bss` and a fully committed stack (WinOS/2).** Win32s under WinOS/2 does not zero the
-   uninitialized tail of `.data` (VirtualSize > SizeOfRawData), so static variables started with garbage. It also
-   does not grow the stack past the committed size, so `__chkstk` probes of large stack frames crashed at start-up.
-   `set-pe-version.ps1` stores the uninitialized data as zeros in the file and sets the stack commit to the
-   reserve (1 MB by default). `-NoBss` and `-NoStack` turn these off.
+7. **Zeroed `.bss` and a committed stack (WinOS/2).** Win32s under WinOS/2 does not zero the uninitialized
+   tail of writable sections (VirtualSize > SizeOfRawData), so static variables started with garbage. It also does
+   not grow the stack past the committed size, so `__chkstk` probes of large stack frames crashed at start-up.
+   - `W32sEntry` (and `W32sDllEntry` for DLLs, `/ENTRY:W32sDllEntry`) zeroes that tail before anything else
+     runs, so the file carries no padding. The image is found by walking down from the entry code to its headers,
+     because Win32s module handles are 16-bit handles. Section addresses are read either as RVAs or as absolute
+     addresses, because Win32s rewrites the loaded section headers with absolute addresses. A DLL is zeroed only on
+     its first attach, because Win32s shares one copy of a DLL's data between processes.
+     (`set-pe-version.ps1 -PadBss` stores the zeros in the file instead, for programs that cannot use these entries.)
+   - `set-pe-version.ps1 -StackCommit <bytes>` sets the commit. The default commits the whole reserve. With
+     `[Win32s] Trace=1` the log reports the stack high-water mark (`stack: N KB used`; measured on Windows NT,
+     not on Win32s), so the commit can be sized from real use. Keep large objects off the stack: VirtualNES-K's
+     70 KB main frame object moved to the heap, its deepest use is 25 KB, and it commits 128 KB of 1 MB.
+     UPX was considered for shrinking the padded files. It is not used: run-time zeroing needs no padding at all,
+     and a packed image would itself depend on the loader zeroing its uncompressed section.
 8. **Windows 95 RTM SHELL32.** NT 3.1 and Win32s export `StrStrIA`/`StrCmpNIA` from SHELL32, Windows 95 RTM does
    not, so `allowed-imports.txt` (NT 3.1 and Win32s only) does not catch them. `w32srt.cpp` replaces them.
 9. **`AnimatePalette` on Win32s** leaves a window's logical palette unchanged even on 256-color displays. The

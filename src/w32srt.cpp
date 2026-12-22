@@ -213,6 +213,8 @@ static void TraceInit()
 	traceEnabled = GetPrivateProfileIntA("Win32s", "Trace", 0, ini);
 }
 
+static void ReportStack();
+
 void W32sTrace(const char* format, ...)
 {
 	TraceInit();
@@ -230,6 +232,7 @@ void W32sTrace(const char* format, ...)
 	DWORD written;
 	WriteFile(file, stamped, lstrlenA(stamped), &written, NULL);
 	CloseHandle(file);
+	ReportStack();
 }
 
 static LONG WINAPI Crash(EXCEPTION_POINTERS* info)
@@ -243,13 +246,106 @@ static LONG WINAPI Crash(EXCEPTION_POINTERS* info)
 
 // Entry point of the Win32s build (/ENTRY:W32sEntry): the crash filter is in place before the C
 // runtime and the static constructors run.
+
+// Win32s under WinOS/2 does not zero the uninitialized tail of writable sections (VirtualSize >
+// SizeOfRawData, i.e. .bss). Zero it before anything reads a static variable. Elsewhere it is
+// already zero, so this changes nothing there. Uses no static data itself.
+// On Win32s module and instance handles are 16-bit handles, not load addresses, so the image is
+// found by walking down from this function's own page to its headers.
+static BYTE* ImageBase()
+{
+	BYTE* page = (BYTE*)((DWORD)&ImageBase & ~0xFFF);
+	for (int i = 0; i < 0x4000 && page; ++i, page -= 0x1000) {
+		IMAGE_DOS_HEADER* dos = (IMAGE_DOS_HEADER*)page;
+		if (dos->e_magic != IMAGE_DOS_SIGNATURE || dos->e_lfanew <= 0 || dos->e_lfanew > 0x800) continue;
+		IMAGE_NT_HEADERS* nt = (IMAGE_NT_HEADERS*)(page + dos->e_lfanew);
+		if (nt->Signature == IMAGE_NT_SIGNATURE && nt->OptionalHeader.SizeOfImage > (DWORD)((BYTE*)&ImageBase - page)) return page;
+	}
+	return NULL;
+}
+
+static void ZeroUninitialized()
+{
+	BYTE* base = ImageBase();
+	if (!base) return;
+	IMAGE_DOS_HEADER* dos = (IMAGE_DOS_HEADER*)base;
+	IMAGE_NT_HEADERS* nt = (IMAGE_NT_HEADERS*)(base + dos->e_lfanew);
+	IMAGE_SECTION_HEADER* s = IMAGE_FIRST_SECTION(nt);
+	for (WORD i = 0; i < nt->FileHeader.NumberOfSections; ++i, ++s) {
+		DWORD size = s->Misc.VirtualSize, raw = s->SizeOfRawData;
+		if (!(s->Characteristics & IMAGE_SCN_MEM_WRITE) || size <= raw) continue;
+		// Win32s rewrites the loaded section headers with absolute addresses instead of RVAs.
+		BYTE* start = s->VirtualAddress >= (DWORD)base ? (BYTE*)s->VirtualAddress : base + s->VirtualAddress;
+		memset(start + raw, 0, size - raw);
+	}
+}
+
+// Stack use (only with [Win32s] Trace=1): the committed stack below the entry frame is filled
+// with a pattern, and W32sTrace reports the high-water mark whenever it grows by 4 KB. Used to
+// size the stack commit, which WinOS/2 needs to cover the deepest use (it does not grow it).
+static BYTE* stackLow;      // lowest committed byte of the stack
+static BYTE* stackTop;      // where the pattern starts (below the entry frame)
+static DWORD stackReported;
+static const DWORD stackPattern = 0xC5C5C5C5;
+
+static void PaintStack()
+{
+	char probe;
+	MEMORY_BASIC_INFORMATION info;
+	if (!VirtualQuery(&probe, &info, sizeof(info))) return;
+	BYTE* top = (BYTE*)((DWORD)&probe & ~0xFFF) - 0x1000;   // keep the current pages
+	BYTE* low = top;
+	// Walk down through committed pages of the stack reservation.
+	while (low > (BYTE*)info.AllocationBase) {
+		MEMORY_BASIC_INFORMATION page;
+		if (!VirtualQuery(low - 0x1000, &page, sizeof(page)) || page.State != MEM_COMMIT || (page.Protect & PAGE_GUARD)) break;
+		low -= 0x1000;
+	}
+	low += 0x2000;   // the lowest pages of the reservation are not ours to watch (the system writes there)
+	if (low >= top) return;
+	for (DWORD* p = (DWORD*)low; p < (DWORD*)top; ++p) *p = stackPattern;
+	W32sTrace("stack: filled %08lX-%08lX, reads back %08lX", (DWORD)low, (DWORD)top, *(volatile DWORD*)low);
+	stackLow = low;
+	stackTop = top;
+}
+
+static void ReportStack()
+{
+	if (!stackLow) return;
+	DWORD* p = (DWORD*)stackLow;
+	while (p < (DWORD*)stackTop && *p == stackPattern) ++p;
+	DWORD used = (DWORD)(stackTop - (BYTE*)p) + 0x1000, committed = (DWORD)(stackTop - stackLow) + 0x1000;
+	if (used >= stackReported + 0x1000) {
+		if (!stackReported) { stackReported = 1; W32sTrace("stack: painted %08lX-%08lX, first change at %08lX (%08lX)", (DWORD)stackLow, (DWORD)stackTop, (DWORD)p, p < (DWORD*)stackTop ? *p : 0); }
+		stackReported = used;
+		W32sTrace("stack: %lu KB used of %lu KB committed", used / 1024, committed / 1024);
+	}
+}
+
 #ifndef W32S_DLL   // a DLL has no WinMainCRTStartup
 void WinMainCRTStartup(void);
 void __stdcall W32sEntry(void)
 {
+	ZeroUninitialized();
 	SetUnhandledExceptionFilter(Crash);
 	W32sTrace("start: version %08lX, base %08lX", GetVersion(), (DWORD)GetModuleHandleA(NULL));
+	// Not on Win32s: walking and filling its stack pages hung the program.
+	if (traceEnabled && !((GetVersion() & 0x80000000UL) && LOBYTE(LOWORD(GetVersion())) == 3)) PaintStack();
 	WinMainCRTStartup();
+}
+#else
+// DLL entry (/ENTRY:W32sDllEntry): zeroes .bss on the first attach, then the C runtime's entry.
+// Win32s shares one copy of a DLL's data between all processes, so later attaches must not zero
+// it again; the flag is initialized data, not .bss.
+extern "C" BOOL WINAPI _DllMainCRTStartup(HINSTANCE, DWORD, LPVOID);
+static volatile LONG bssZeroed = 0x5A;
+BOOL WINAPI W32sDllEntry(HINSTANCE instance, DWORD reason, LPVOID reserved)
+{
+	if (reason == DLL_PROCESS_ATTACH && bssZeroed == 0x5A) {
+		ZeroUninitialized();
+		bssZeroed = 1;
+	}
+	return _DllMainCRTStartup(instance, reason, reserved);
 }
 #endif
 

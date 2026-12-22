@@ -12,7 +12,7 @@ Prepares a PE image linked by Visual C++ 6.0 for Win32s 1.25a and Windows NT 3.1
    error 21). The NT 3.1 SDK linker put them in a writable .idata section.
 The checksum stays 0 as the linker leaves it.
 #>
-param([Parameter(Mandatory = $true)][string[]]$Path, [int]$Major = 3, [int]$Minor = 10, [switch]$NoBss, [switch]$NoStack)
+param([Parameter(Mandatory = $true)][string[]]$Path, [int]$Major = 3, [int]$Minor = 10, [switch]$PadBss, [int]$StackCommit = -1)
 $ErrorActionPreference = 'Stop'
 # Rewrites the image so that every section whose VirtualSize exceeds its raw size (and has raw data)
 # carries explicit zeros up to its VirtualSize, rounded to the file alignment. Later sections and
@@ -73,9 +73,12 @@ foreach ($file in $Path) {
             if ($rva -ge $va -and $rva -lt $va + $size) { $bytes[$h + 39] = $bytes[$h + 39] -bor 0x80 }   # IMAGE_SCN_MEM_WRITE
         }
     }
-    if (!$NoStack) {   # SizeOfStackCommit = SizeOfStackReserve
-        [BitConverter]::GetBytes([BitConverter]::ToUInt32($bytes, $opt + 72)).CopyTo($bytes, $opt + 76)
+    # SizeOfStackCommit: -1 = the whole reserve, 0 = as linked, otherwise this many bytes (page aligned).
+    $reserve = [BitConverter]::ToUInt32($bytes, $opt + 72)
+    if ($StackCommit -ne 0) {
+        $commit = if ($StackCommit -lt 0) { $reserve } else { [uint32]([Math]::Min([int64]$reserve, [int64](([Math]::Ceiling($StackCommit / 4096)) * 4096))) }
+        [BitConverter]::GetBytes([uint32]$commit).CopyTo($bytes, $opt + 76)
     }
-    if (!$NoBss) { $bytes = StoreUninitialized $bytes $pe $opt $sections $optSize }
+    if ($PadBss) { $bytes = StoreUninitialized $bytes $pe $opt $sections $optSize }
     [IO.File]::WriteAllBytes($full, $bytes)
 }
