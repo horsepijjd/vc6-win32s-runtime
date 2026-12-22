@@ -59,6 +59,15 @@ source, which is how the heap problem (fix 1) was found. VC6 was kept.
 6. **Single-threaded CRT and entry point.** Win32s has no threads, so link LIBC (`/ML`). `/ENTRY:W32sEntry` installs
    a crash filter (logged by the trace) and then calls `WinMainCRTStartup`. DLLs have no such startup function:
    compile `w32srt.cpp` with `/DW32S_DLL` to leave `W32sEntry` out.
+7. **Zero-filled `.bss` and a fully committed stack (WinOS/2).** Win32s under WinOS/2 does not zero the
+   uninitialized tail of `.data` (VirtualSize > SizeOfRawData), so static variables started with garbage. It also
+   does not grow the stack past the committed size, so `__chkstk` probes of large stack frames crashed at start-up.
+   `set-pe-version.ps1` stores the uninitialized data as zeros in the file and sets the stack commit to the
+   reserve (1 MB by default). `-NoBss` and `-NoStack` turn these off.
+8. **Windows 95 RTM SHELL32.** NT 3.1 and Win32s export `StrStrIA`/`StrCmpNIA` from SHELL32, Windows 95 RTM does
+   not, so `allowed-imports.txt` (NT 3.1 and Win32s only) does not catch them. `w32srt.cpp` replaces them.
+9. **`AnimatePalette` on Win32s** leaves a window's logical palette unchanged even on 256-color displays. The
+   replacement also sets the entries, so DIB_PAL_COLORS drawing after `RealizePalette` shows the colors.
 
 ## What `w32srt.cpp` contains
 
