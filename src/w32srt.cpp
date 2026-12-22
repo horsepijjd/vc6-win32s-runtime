@@ -357,8 +357,10 @@ HBRUSH WINAPI W32s_GetSysColorBrush(int index)
 
 // ---- gdi32 ------------------------------------------------------------------------------------
 
-// AnimatePalette only changes the hardware palette; on displays without one, keep the logical
-// palette's entries current as well (the GDI video code reads them for the 8-bit frames).
+// AnimatePalette changes only the hardware palette on displays without one, and on Win32s it leaves
+// a window's logical palette unchanged even on 256-color displays (the PC_RESERVED entries stay as
+// created). Keep the logical palette's entries current in both cases: programs that draw 8-bit
+// DIBs with DIB_PAL_COLORS read them when the palette is realized again.
 BOOL WINAPI W32s_AnimatePalette(HPALETTE palette, UINT start, UINT count, CONST PALETTEENTRY* entries)
 {
 	typedef BOOL (WINAPI* Animate)(HPALETTE, UINT, UINT, CONST PALETTEENTRY*);
@@ -368,7 +370,16 @@ BOOL WINAPI W32s_AnimatePalette(HPALETTE palette, UINT start, UINT count, CONST 
 	HDC screen = GetDC(NULL);
 	bool hardware = (GetDeviceCaps(screen, RASTERCAPS) & RC_PALETTE) != 0;
 	ReleaseDC(NULL, screen);
-	if (!hardware) done = SetPaletteEntries(palette, start, count, entries) != 0;
+	if (!hardware) {
+		done = SetPaletteEntries(palette, start, count, entries) != 0;
+	} else if (count && count <= 256) {
+		PALETTEENTRY now[256];
+		UINT got = GetPaletteEntries(palette, start, count, now);
+		bool same = got == count;
+		for (UINT i = 0; same && i < count; ++i)
+			same = now[i].peRed == entries[i].peRed && now[i].peGreen == entries[i].peGreen && now[i].peBlue == entries[i].peBlue;
+		if (!same) done = SetPaletteEntries(palette, start, count, entries) != 0;
+	}
 	return done;
 }
 
