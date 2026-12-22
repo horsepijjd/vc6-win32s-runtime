@@ -28,3 +28,5 @@ shlwapi      PathAppendA                  8   own
 shlwapi      PathUnquoteSpacesA           4   own
 shlwapi      PathIsRelativeA              4   own
 shlwapi      PathFindExtensionA           4   own
+shell32      StrStrIA                     8   own
+shell32      StrCmpNIA                    12  own

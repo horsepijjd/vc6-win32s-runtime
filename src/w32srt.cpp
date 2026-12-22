@@ -383,6 +383,36 @@ BOOL WINAPI W32s_AnimatePalette(HPALETTE palette, UINT start, UINT count, CONST 
 	return done;
 }
 
+// ---- shell32 string functions -----------------------------------------------------------------
+// Windows NT 3.1 and Win32s export StrStrIA and StrCmpNIA from SHELL32, Windows 95 RTM does not
+// (it has them only in SHLWAPI), so a program importing them from SHELL32 fails to load there.
+
+static int FoldChar(BYTE c)
+{
+	char s[2] = { (char)c, 0 };
+	CharUpperBuffA(s, 1);
+	return (BYTE)s[0];
+}
+
+int WINAPI W32s_StrCmpNIA(LPCSTR a, LPCSTR b, int count)
+{
+	for (int i = 0; i < count; ++i) {
+		int x = FoldChar((BYTE)a[i]), y = FoldChar((BYTE)b[i]);
+		if (x != y) return x < y ? -1 : 1;
+		if (!x) return 0;
+	}
+	return 0;
+}
+
+LPSTR WINAPI W32s_StrStrIA(LPCSTR text, LPCSTR find)
+{
+	if (!text || !find) return NULL;
+	int n = lstrlenA(find);
+	if (!n) return (LPSTR)text;
+	for (LPCSTR p = text; *p; ++p)
+		if (!W32s_StrCmpNIA(p, find, n)) return (LPSTR)p;
+	return NULL;
+}
 // ---- shlwapi ----------------------------------------------------------------------------------
 
 static bool Slash(char c) { return c == '\\' || c == '/'; }
