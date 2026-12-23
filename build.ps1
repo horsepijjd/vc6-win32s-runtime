@@ -7,7 +7,8 @@ static single-threaded CRT (/ML), shims for the imports those systems lack, /OPT
 -Run starts out\HELLO.EXE /auto and fails unless it exits with code 0.
 #>
 param(
-    [string]$VC6 = 'C:\MSVC600\VC98\Bin\VCVARS32.BAT',
+    # Visual C++ 6.0: C:\MSVC600 when installed there, otherwise the copy in this repository (VC98, Common).
+    [string]$VC6 = $(if (Test-Path 'C:\MSVC600\VC98\Bin\VCVARS32.BAT') { 'C:\MSVC600\VC98\Bin\VCVARS32.BAT' } else { "$PSScriptRoot\VC98\Bin\VCVARS32.BAT" }),
     [string]$Assembler = 'C:\Program Files (x86)\Microsoft Visual Studio\2019\Professional\VC\Tools\MSVC\14.29.30133\bin\Hostx86\x86\ml.exe',
     [string]$OutputDirectory = "$PSScriptRoot\out",
     [switch]$Debug,

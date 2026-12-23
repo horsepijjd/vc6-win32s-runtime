@@ -5,11 +5,12 @@ allowed-imports.txt lists "dll!function" pairs present in both NT 3.1 and Win32s
 #>
 param(
     [Parameter(Mandatory = $true)][string[]]$Path,
-    [string]$Dumpbin = 'C:\MSVC600\VC98\Bin\DUMPBIN.EXE',
+    [string]$Dumpbin = $(if (Test-Path 'C:\MSVC600\VC98\Bin\DUMPBIN.EXE') { 'C:\MSVC600\VC98\Bin\DUMPBIN.EXE' } else { "$PSScriptRoot\..\VC98\Bin\DUMPBIN.EXE" }),
     [string[]]$Allow = @()
 )
 $ErrorActionPreference = 'Stop'
-$env:PATH = 'C:\MSVC600\Common\MSDev98\Bin;C:\MSVC600\VC98\Bin;' + $env:PATH
+$vcRoot = Split-Path (Split-Path (Split-Path $Dumpbin))   # ...\VC98\Bin\DUMPBIN.EXE -> the Visual C++ root
+$env:PATH = "$vcRoot\Common\MSDev98\Bin;$vcRoot\VC98\Bin;" + $env:PATH
 $allowed = @{}
 foreach ($line in Get-Content -LiteralPath "$PSScriptRoot/allowed-imports.txt") { if ($line) { $allowed[$line.ToLowerInvariant()] = 1 } }
 foreach ($extra in $Allow) { $allowed[$extra.ToLowerInvariant()] = 1 }

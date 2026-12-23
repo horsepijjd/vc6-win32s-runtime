@@ -5,7 +5,7 @@ Defaults match virtuanes-k\win32s and kailleraclient-w32s:
   ml.exe           Visual Studio 2019 Professional x86 host tool (any ml.exe that makes 32-bit COFF works)
 Override with -VC6 / -Assembler on build.ps1.
 #>
-$script:DefaultVC6 = 'C:\MSVC600\VC98\Bin\VCVARS32.BAT'
+$script:DefaultVC6 = if (Test-Path 'C:\MSVC600\VC98\Bin\VCVARS32.BAT') { 'C:\MSVC600\VC98\Bin\VCVARS32.BAT' } else { "$PSScriptRoot\..\VC98\Bin\VCVARS32.BAT" }
 $script:DefaultMl = 'C:\Program Files (x86)\Microsoft Visual Studio\2019\Professional\VC\Tools\MSVC\14.29.30133\bin\Hostx86\x86\ml.exe'
 
 function Find-VC6([string]$Vcvars = $script:DefaultVC6) {

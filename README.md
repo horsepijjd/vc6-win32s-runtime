@@ -5,9 +5,16 @@ run on **Win32s 1.25a** (Windows 3.1 / Windows for Workgroups 3.11, WinOS/2) and
 on every later Windows. It is the "fixed VC6 runtime" that was developed inside VirtuaNES-K's `win32s` branch,
 moved into its own repository.
 
-Consumers: [VirtuaNES-K](../virtuanes-k) (branch `win32s`, `win32s\fallbacks.cpp`) and
-[kailleraclient-w32s](../kailleraclient-w32s) (`tools\fallbacks.cpp`, built with `/DW32S_DLL`). A small example
-program, `example\hello.cpp`, is built by `build.ps1`.
+This repository is a fork of [itsmattkc/MSVC600](https://github.com/itsmattkc/MSVC600), the portable Visual C++ 6.0
+command line tools (`VC98`, `Common`, including the C runtime source in `VC98\CRT\SRC`). The scripts use
+`C:\MSVC600` when Visual C++ 6.0 is installed there and the copy in this repository otherwise, so a clone is enough
+to build. The runtime's own files are `src`, `tools`, `example`, `build.ps1` and `imports.sample.txt`.
+
+Consumers: [VirtuaNES-K](https://github.com/horsepijjd/virtuanes-k) (branch `win32s`, `win32s\fallbacks.cpp`),
+[kailleraclient-w32s](https://github.com/horsepijjd/kailleraclient-w32s) (`tools\fallbacks.cpp`, built with
+`/DW32S_DLL`) and [ZSNES-N](https://github.com/horsepijjd/zsnes-n) (`win32s`). Check them out next to this
+repository (`..\vc6-win32s-runtime`) or set `VC6W32S_RUNTIME`. A small example program, `example\hello.cpp`, is
+built by `build.ps1`.
 
 Why VC6 and not an older compiler: MSVC 4.0 (`C:\MSVC400`) and 4.2 (`C:\MSVC420`) were checked. They ship no C runtime
 source, so the Win32s problems below could not be understood or worked around at the source level. VC6 ships the CRT
